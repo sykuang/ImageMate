@@ -283,7 +283,7 @@ private struct MapPhotoCard: View {
                     if let thumbnail {
                         Image(nsImage: thumbnail)
                             .resizable()
-                            .aspectRatio(contentMode: .fill)
+                            .scaledToFill()
                     } else {
                         ProgressView()
                     }
