@@ -747,6 +747,9 @@ public struct ContentView: View {
     
     private func handleKeyPress(event: NSEvent) -> NSEvent? {
         Logger.ui.debug("Key pressed: keyCode=\(event.keyCode)")
+        guard event.window?.sheetParent == nil, event.window?.attachedSheet == nil else {
+            return event
+        }
         switch event.keyCode {
         case 123: // Left arrow
             Logger.ui.info("Left arrow pressed - going to previous image")

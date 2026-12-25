@@ -293,6 +293,7 @@ private struct MapPhotoCard: View {
     let onTap: () -> Void
 
     @State private var thumbnail: NSImage?
+    @State private var isLoading = true
 
     var body: some View {
         Button(action: onTap) {
@@ -302,8 +303,14 @@ private struct MapPhotoCard: View {
                         Image(nsImage: thumbnail)
                             .resizable()
                             .scaledToFill()
-                    } else {
+                    } else if isLoading {
                         ProgressView()
+                    } else {
+                        Image(systemName: "photo")
+                            .font(.largeTitle)
+                            .foregroundColor(.gray)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(Color.gray.opacity(0.2))
                     }
                 }
                 .frame(width: 140, height: 100)
@@ -318,6 +325,7 @@ private struct MapPhotoCard: View {
         .buttonStyle(.plain)
         .task {
             thumbnail = await ThumbnailLoader.shared.thumbnail(for: url)
+            isLoading = false
         }
     }
 }
