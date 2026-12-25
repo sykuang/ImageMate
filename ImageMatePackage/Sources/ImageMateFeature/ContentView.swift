@@ -23,6 +23,7 @@ public struct ContentView: View {
     @State private var showingLibrary = false
     @State private var libraryImageUrls: [URL] = []
     @State private var mouseMonitor: Any?
+    @State private var scrollMonitor: Any?
     @State private var showExportError = false
     @State private var exportErrorMessage = ""
     @State private var notificationObservers: [NSObjectProtocol] = []
@@ -214,6 +215,10 @@ public struct ContentView: View {
                 self.handleMouseMove(event: event)
                 return event
             }
+
+            scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
+                handleScrollWheel(event: event)
+            }
             
             // Listen for menu-triggered open image action
             let openImageObs = NotificationCenter.default.addObserver(
@@ -294,6 +299,10 @@ public struct ContentView: View {
             }
             
             if let monitor = mouseMonitor {
+                NSEvent.removeMonitor(monitor)
+            }
+
+            if let monitor = scrollMonitor {
                 NSEvent.removeMonitor(monitor)
             }
             
@@ -391,7 +400,7 @@ public struct ContentView: View {
     
     private var thumbnailStripView: some View {
         ScrollViewReader { proxy in
-            ScrollView(.horizontal, showsIndicators: false) {
+            ScrollView(.horizontal, showsIndicators: true) {
                 HStack(spacing: 12) {
                     if imageViewModel.isFrameMode, let source = imageViewModel.frameSource {
                         ForEach(0..<source.frameCount, id: \.self) { index in
@@ -422,7 +431,7 @@ public struct ContentView: View {
                         }
                     }
                 }
-                .padding()
+                .padding(.horizontal)
             }
             .onChange(of: imageViewModel.currentIndex) { _, newIndex in
                 withAnimation(.easeInOut(duration: 0.2)) {
@@ -992,6 +1001,32 @@ public struct ContentView: View {
         }
         return nil
     }
+
+    private func handleScrollWheel(event: NSEvent) -> NSEvent? {
+        guard abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX),
+              let hitView = event.window?.contentView?.hitTest(event.locationInWindow) else {
+            return event
+        }
+
+        var view: NSView? = hitView
+        while let currentView = view {
+            if let scrollView = currentView as? NSScrollView,
+               scrollView.hasHorizontalScroller,
+               !scrollView.hasVerticalScroller {
+                var origin = scrollView.contentView.bounds.origin
+                origin.x += thumbnailScrollDelta(
+                    verticalDelta: event.scrollingDeltaY,
+                    isPrecise: event.hasPreciseScrollingDeltas
+                )
+                scrollView.contentView.scroll(to: origin)
+                scrollView.reflectScrolledClipView(scrollView.contentView)
+                return nil
+            }
+            view = currentView.superview
+        }
+
+        return event
+    }
     
     private func resetThumbnailAutoHide() {
         guard settings.thumbnailDisplayMode == .autoHide else { return }
@@ -1047,6 +1082,10 @@ public struct ContentView: View {
             resetThumbnailAutoHide()
         }
     }
+}
+
+func thumbnailScrollDelta(verticalDelta: CGFloat, isPrecise: Bool) -> CGFloat {
+    -verticalDelta * (isPrecise ? 1 : 40)
 }
 
 // MARK: - Preview
