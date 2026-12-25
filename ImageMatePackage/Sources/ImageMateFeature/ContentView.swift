@@ -20,9 +20,9 @@ public struct ContentView: View {
     @State private var eventMonitor: Any?
     @State private var showThumbnails = true
     @State private var thumbnailHideTask: Task<Void, Never>?
-    @State private var showingLibrary = false
-    @State private var libraryImageUrls: [URL] = []
+    @State private var library: LibraryContents?
     @State private var mouseMonitor: Any?
+    @State private var scrollMonitor: Any?
     @State private var showExportError = false
     @State private var exportErrorMessage = ""
     @State private var notificationObservers: [NSObjectProtocol] = []
@@ -214,6 +214,10 @@ public struct ContentView: View {
                 self.handleMouseMove(event: event)
                 return event
             }
+
+            scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
+                ThumbnailStripScroller.handle(event)
+            }
             
             // Listen for menu-triggered open image action
             let openImageObs = NotificationCenter.default.addObserver(
@@ -296,6 +300,10 @@ public struct ContentView: View {
             if let monitor = mouseMonitor {
                 NSEvent.removeMonitor(monitor)
             }
+
+            if let monitor = scrollMonitor {
+                NSEvent.removeMonitor(monitor)
+            }
             
             for observer in notificationObservers {
                 NotificationCenter.default.removeObserver(observer)
@@ -346,8 +354,8 @@ public struct ContentView: View {
                 }
             }
         }
-        .sheet(isPresented: $showingLibrary) {
-            libraryView
+        .sheet(item: $library) { contents in
+            libraryView(contents.imageUrls)
         }
         .alert("Export Failed", isPresented: $showExportError) {
             Button("OK", role: .cancel) {}
@@ -358,17 +366,16 @@ public struct ContentView: View {
     
     // MARK: - Computed Properties
     
-    private var libraryView: some View {
+    private func libraryView(_ imageUrls: [URL]) -> some View {
         ImageLibraryView(
-            imageUrls: libraryImageUrls,
+            imageUrls: imageUrls,
             onSelect: { selectedIndex in
-                showingLibrary = false
-                imageViewModel.loadImages(from: libraryImageUrls, startingAt: selectedIndex)
+                library = nil
+                imageViewModel.loadImages(from: imageUrls, startingAt: selectedIndex)
                 resetZoom()
             },
             onCancel: {
-                showingLibrary = false
-                libraryImageUrls = []
+                library = nil
             }
         )
         .frame(minWidth: 800, minHeight: 600)
@@ -391,7 +398,7 @@ public struct ContentView: View {
     
     private var thumbnailStripView: some View {
         ScrollViewReader { proxy in
-            ScrollView(.horizontal, showsIndicators: false) {
+            ScrollView(.horizontal, showsIndicators: true) {
                 HStack(spacing: 12) {
                     if imageViewModel.isFrameMode, let source = imageViewModel.frameSource {
                         ForEach(0..<source.frameCount, id: \.self) { index in
@@ -422,7 +429,7 @@ public struct ContentView: View {
                         }
                     }
                 }
-                .padding()
+                .padding(.horizontal)
             }
             .onChange(of: imageViewModel.currentIndex) { _, newIndex in
                 withAnimation(.easeInOut(duration: 0.2)) {
@@ -503,19 +510,7 @@ public struct ContentView: View {
                         // Grant access to ViewModel for later use
                         imageViewModel.grantDirectoryAccess(url)
                         
-                        if let enumerator = FileManager.default.enumerator(
-                            at: url,
-                            includingPropertiesForKeys: [.isRegularFileKey],
-                            options: [.skipsHiddenFiles]
-                        ) {
-                            for case let fileURL as URL in enumerator {
-                                if let resourceValues = try? fileURL.resourceValues(forKeys: [.isRegularFileKey]),
-                                   resourceValues.isRegularFile == true,
-                                   isImageFile(fileURL) {
-                                    imageUrls.append(fileURL)
-                                }
-                            }
-                        }
+                        imageUrls.append(contentsOf: ImageFileScanner.imageFiles(in: url))
                         
                         Logger.imageOperations.info("Found \(imageUrls.count) images in folder")
                     } else {
@@ -534,8 +529,7 @@ public struct ContentView: View {
             if !imageUrls.isEmpty {
                 if isFolderSelection {
                     // Show library view for folder selection
-                    libraryImageUrls = imageUrls.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
-                    showingLibrary = true
+                    library = LibraryContents(imageUrls: ImageFileScanner.sortedByName(imageUrls))
                 } else {
                     // Load images directly for individual file selection
                     let grantedDir = directoriesToAccess.first
@@ -547,11 +541,6 @@ public struct ContentView: View {
                 Logger.imageOperations.warning("No images found in selected location(s)")
             }
         }
-    }
-    
-    private func isImageFile(_ url: URL) -> Bool {
-        let imageExtensions = ["jpg", "jpeg", "png", "apng", "gif", "bmp", "tiff", "tif", "heic", "heif", "webp", "svg"]
-        return imageExtensions.contains(url.pathExtension.lowercased())
     }
     
     // MARK: - Copy
@@ -587,58 +576,16 @@ public struct ContentView: View {
             return
         }
         
-        let panel = NSSavePanel()
-        panel.title = "Export Image"
-        panel.prompt = "Export"
+        let baseName = imageViewModel.currentFileName.map { ($0 as NSString).deletingPathExtension } ?? "Untitled"
+        guard let (url, format) = ImageExportPanel.chooseDestination(baseName: baseName) else { return }
         
-        // Default filename derived from current file
-        let baseName: String
-        if let currentName = imageViewModel.currentFileName {
-            baseName = (currentName as NSString).deletingPathExtension
-        } else {
-            baseName = "Untitled"
-        }
-        panel.nameFieldStringValue = "\(baseName).heic"
-        
-        // Build allowed types from ExportFormat
-        panel.allowedContentTypes = ExportFormat.allCases.map(\.utType)
-        
-        // Use an accessory view for format selection
-        let formatPicker = ExportFormatAccessoryView { selectedFormat in
-            panel.allowedContentTypes = [selectedFormat.utType]
-            panel.nameFieldStringValue = "\(baseName).\(selectedFormat.fileExtension)"
-        }
-        let hostingView = NSHostingView(rootView: formatPicker)
-        hostingView.frame = NSRect(x: 0, y: 0, width: 250, height: 50)
-        panel.accessoryView = hostingView
-        
-        if panel.runModal() == .OK, let url = panel.url {
-            // Determine format from the file extension
-            let ext = url.pathExtension.lowercased()
-            let format: ExportFormat
-            switch ext {
-            case "heic", "heif":
-                format = .heic
-            case "jpg", "jpeg":
-                format = .jpeg
-            case "png":
-                format = .png
-            case "tiff", "tif":
-                format = .tiff
-            case "gif":
-                format = .gif
-            default:
-                format = .heic
-            }
-            
-            do {
-                try ImageExporter.export(image, to: url, format: format)
-                Logger.imageOperations.info("Image exported to \(url.path)")
-            } catch {
-                Logger.imageOperations.error("Export failed: \(error.localizedDescription)")
-                exportErrorMessage = error.localizedDescription
-                showExportError = true
-            }
+        do {
+            try ImageExporter.export(image, to: url, format: format)
+            Logger.imageOperations.info("Image exported to \(url.path)")
+        } catch {
+            Logger.imageOperations.error("Export failed: \(error.localizedDescription)")
+            exportErrorMessage = error.localizedDescription
+            showExportError = true
         }
     }
     
@@ -659,25 +606,11 @@ public struct ContentView: View {
                 Logger.imageOperations.info("📂 Processing as folder")
                 imageViewModel.grantDirectoryAccess(url)
                 
-                var imageUrls: [URL] = []
-                if let enumerator = FileManager.default.enumerator(
-                    at: url,
-                    includingPropertiesForKeys: [.isRegularFileKey],
-                    options: [.skipsHiddenFiles]
-                ) {
-                    for case let fileURL as URL in enumerator {
-                        if let resourceValues = try? fileURL.resourceValues(forKeys: [.isRegularFileKey]),
-                           resourceValues.isRegularFile == true,
-                           isImageFile(fileURL) {
-                            imageUrls.append(fileURL)
-                        }
-                    }
-                }
+                let imageUrls = ImageFileScanner.imageFiles(in: url)
                 
                 Logger.imageOperations.info("🖼️ Found \(imageUrls.count) images in folder")
                 if !imageUrls.isEmpty {
-                    libraryImageUrls = imageUrls.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
-                    showingLibrary = true
+                    library = LibraryContents(imageUrls: ImageFileScanner.sortedByName(imageUrls))
                     Logger.imageOperations.info("✅ Showing library view")
                 } else {
                     Logger.imageOperations.warning("⚠️ No images found in folder")
@@ -719,24 +652,7 @@ public struct ContentView: View {
     /// prompt the user once with NSOpenPanel. The grant is saved so subsequent
     /// opens of files in the same folder succeed silently.
     private func promptForDirectoryAccess(_ directory: URL) {
-        // 1. Already tried bookmark in handleFinderOpen, so go straight to prompt.
-        Logger.imageOperations.info("📂 Prompting user for access to: \(directory.path)")
-
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.allowsMultipleSelection = false
-        panel.directoryURL = directory
-        panel.message = "ImageMate needs access to this folder to show thumbnails of nearby images."
-        panel.prompt = "Grant Access"
-
-        guard panel.runModal() == .OK, let grantedURL = panel.url else {
-            Logger.imageOperations.info("User cancelled folder access prompt")
-            return
-        }
-
-        _ = grantedURL.startAccessingSecurityScopedResource()
-        BookmarkManager.shared.saveBookmark(for: grantedURL)
+        guard let grantedURL = DirectoryAccessPrompt.requestAccess(to: directory) else { return }
         imageViewModel.rescanDirectory(grantedURL)
         resetZoom()
         resizeWindowToFitImage()
@@ -753,20 +669,7 @@ public struct ContentView: View {
     
     /// Display zoom as actual pixel ratio when viewport is known.
     private var zoomPercentageText: String {
-        guard let image = imageViewModel.currentImage,
-              viewportSize.width > 0, viewportSize.height > 0 else {
-            return String(format: "%.0f%%", scale * 100)
-        }
-        let imgW = image.size.width
-        let imgH = image.size.height
-        guard imgW > 0, imgH > 0 else {
-            return String(format: "%.0f%%", scale * 100)
-        }
-        let fitRatioW = viewportSize.width / imgW
-        let fitRatioH = viewportSize.height / imgH
-        let fitScale = min(fitRatioW, fitRatioH)
-        let actualPercent = fitScale * scale * 100
-        return String(format: "%.0f%%", actualPercent)
+        ZoomGeometry.percentageText(scale: scale, imageSize: imageViewModel.currentImage?.size, viewportSize: viewportSize)
     }
     
     private func resetZoom() {
@@ -780,44 +683,7 @@ public struct ContentView: View {
             scale = 1.0
             return
         }
-        scale = scaleForZoomMode()
-    }
-    
-    /// Compute the scale factor for the current zoom mode.
-    /// The base `.aspectRatio(contentMode: .fit)` already fits the image within
-    /// the viewport, so `scale = 1.0` means "fitted". We compute a multiplier
-    /// on top of that.
-    private func scaleForZoomMode() -> CGFloat {
-        guard let image = imageViewModel.currentImage,
-              viewportSize.width > 0, viewportSize.height > 0 else {
-            return 1.0
-        }
-        
-        let imgW = image.size.width
-        let imgH = image.size.height
-        guard imgW > 0, imgH > 0 else { return 1.0 }
-        
-        switch settings.zoomMode {
-        case .fitToWindow:
-            return 1.0
-            
-        case .fillWindow:
-            // .fit picks the smaller ratio; .fill needs the larger ratio.
-            let fitRatioW = viewportSize.width / imgW
-            let fitRatioH = viewportSize.height / imgH
-            let fitScale = min(fitRatioW, fitRatioH)
-            let fillScale = max(fitRatioW, fitRatioH)
-            guard fitScale > 0 else { return 1.0 }
-            return fillScale / fitScale
-            
-        case .actualSize:
-            // Show at 1:1 pixels. Undo the fit scaling.
-            let fitRatioW = viewportSize.width / imgW
-            let fitRatioH = viewportSize.height / imgH
-            let fitScale = min(fitRatioW, fitRatioH)
-            guard fitScale > 0 else { return 1.0 }
-            return 1.0 / fitScale
-        }
+        scale = ZoomGeometry.scale(for: settings.zoomMode, imageSize: imageViewModel.currentImage?.size, viewportSize: viewportSize)
     }
     
     private func resizeWindowToFitImage() {
@@ -829,50 +695,9 @@ public struct ContentView: View {
         
         Logger.ui.info("Auto-resizing window for image size: \(image.size.width)x\(image.size.height)")
         
-        // Get the screen's visible frame (excluding menu bar and dock)
         guard let screen = window.screen ?? NSScreen.main else { return }
-        let visibleFrame = screen.visibleFrame
-        
-        // Calculate maximum available size (leave some padding)
-        let maxWidth = visibleFrame.width * 0.9
-        let maxHeight = visibleFrame.height * 0.9
-        
-        // Account for thumbnail height if always showing
         let thumbnailHeight: CGFloat = (imageViewModel.displayItemCount > 1 && settings.thumbnailDisplayMode == .alwaysShow) ? 120 : 0
-        let toolbarHeight: CGFloat = 80 // Approximate height for top toolbar
-        let availableHeight = maxHeight - thumbnailHeight - toolbarHeight
-        
-        // Calculate the window size to fit the image
-        var newWidth = image.size.width
-        var newHeight = image.size.height
-        
-        // Scale down if image is too large
-        if newWidth > maxWidth || newHeight > availableHeight {
-            let widthRatio = maxWidth / newWidth
-            let heightRatio = availableHeight / newHeight
-            let scale = min(widthRatio, heightRatio)
-            
-            newWidth *= scale
-            newHeight *= scale
-        }
-        
-        // Add space for thumbnails and toolbar
-        newHeight += thumbnailHeight + toolbarHeight
-        
-        // Ensure minimum window size
-        newWidth = max(newWidth, 600)
-        newHeight = max(newHeight, 400)
-        
-        // Calculate new window frame centered on screen
-        let newOriginX = visibleFrame.origin.x + (visibleFrame.width - newWidth) / 2
-        let newOriginY = visibleFrame.origin.y + (visibleFrame.height - newHeight) / 2
-        
-        let newFrame = NSRect(
-            x: newOriginX,
-            y: newOriginY,
-            width: newWidth,
-            height: newHeight
-        )
+        let newFrame = WindowSizing.frame(fitting: image.size, in: screen.visibleFrame, thumbnailHeight: thumbnailHeight)
         
         // Animate the window resize
         NSAnimationContext.runAnimationGroup { context in
@@ -881,55 +706,13 @@ public struct ContentView: View {
             window.animator().setFrame(newFrame, display: true)
         }
         
-        Logger.ui.debug("Window resized to: \(newWidth)x\(newHeight)")
+        Logger.ui.debug("Window resized to: \(newFrame.width)x\(newFrame.height)")
     }
     
     private func handleDrop(providers: [NSItemProvider]) -> Bool {
         Logger.imageOperations.info("🎯 handleDrop: Received \(providers.count) providers")
         
-        // Use a thread-safe wrapper class to avoid concurrency warnings
-        final class ThreadSafeURLArray: @unchecked Sendable {
-            private var urls: [URL] = []
-            private let lock = NSLock()
-            
-            func append(_ url: URL) {
-                lock.lock()
-                defer { lock.unlock() }
-                urls.append(url)
-            }
-            
-            func getAll() -> [URL] {
-                lock.lock()
-                defer { lock.unlock() }
-                return urls
-            }
-        }
-        
-        let collectedUrls = ThreadSafeURLArray()
-        let group = DispatchGroup()
-        
-        for provider in providers {
-            group.enter()
-            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, error in
-                defer { group.leave() }
-                
-                if let error = error {
-                    Logger.imageOperations.error("❌ Drop error: \(error.localizedDescription)")
-                    return
-                }
-                
-                if let data = item as? Data,
-                   let url = URL(dataRepresentation: data, relativeTo: nil) {
-                    Logger.imageOperations.info("📄 Dropped file: \(url.path)")
-                    // Start accessing security-scoped resource for sandboxed apps
-                    _ = url.startAccessingSecurityScopedResource()
-                    collectedUrls.append(url)
-                }
-            }
-        }
-        
-        group.notify(queue: .main) {
-            let urls = collectedUrls.getAll()
+        DroppedFiles.collectURLs(from: providers) { urls in
             Logger.imageOperations.info("📥 Processing \(urls.count) dropped files")
             if !urls.isEmpty {
                 // Grant directory access for parent folder
@@ -992,7 +775,7 @@ public struct ContentView: View {
         }
         return nil
     }
-    
+
     private func resetThumbnailAutoHide() {
         guard settings.thumbnailDisplayMode == .autoHide else { return }
         

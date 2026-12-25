@@ -36,4 +36,10 @@ struct ThumbnailDisplayModeTests {
             #expect(mode.id == mode.rawValue)
         }
     }
+
+    @Test("mouse wheel maps vertical movement to horizontal points")
+    func mouseWheelDelta() {
+        #expect(thumbnailScrollDelta(verticalDelta: -1, isPrecise: false) == 40)
+        #expect(thumbnailScrollDelta(verticalDelta: 12, isPrecise: true) == -12)
+    }
 }

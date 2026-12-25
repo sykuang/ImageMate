@@ -5,9 +5,16 @@ A lightweight, native macOS image viewer built with SwiftUI. Fast browsing, keyb
 [![PR Quality Gate](https://github.com/sykuang/ImageMate/actions/workflows/pr.yml/badge.svg)](https://github.com/sykuang/ImageMate/actions/workflows/pr.yml)
 [![Release](https://github.com/sykuang/ImageMate/actions/workflows/release.yml/badge.svg)](https://github.com/sykuang/ImageMate/actions/workflows/release.yml)
 
+![ImageMate viewer with thumbnail strip](docs/screenshots/viewer.png)
+
+| Photo map | Library | Image details |
+|:---:|:---:|:---:|
+| ![Photo map with GPS pins](docs/screenshots/photo-map.png) | ![Folder library grid](docs/screenshots/library.png) | ![Image information panel](docs/screenshots/details.png) |
+
 ## Features
 
 - **Browse images** — Open files or entire folders; drag & drop supported
+- **Photo map** — Plot GPS-tagged folder images on a map
 - **Thumbnail strip** — Always-visible or auto-hide mode (configurable)
 - **Zoom & pan** — Pinch-to-zoom on trackpad, drag to pan, +/- controls
 - **Auto-resize window** — Window adapts to image size (like macOS Preview)
@@ -68,7 +75,7 @@ Business logic lives in the **ImageMatePackage** SPM package. The app target is 
 ### Running Tests
 
 ```bash
-# Unit tests (37 tests, Swift Testing framework)
+# Unit tests (Swift Testing framework)
 cd ImageMatePackage && swift test
 
 # Full build + all tests via Xcode

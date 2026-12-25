@@ -45,17 +45,17 @@ struct AnimatedImageView: NSViewRepresentable {
         let aspect = imgW / imgH
 
         switch (proposal.width, proposal.height) {
-        case let (w?, h?):
+        case let (width?, height?):
             // Both dimensions proposed — fit within them
-            if w / h > aspect {
-                return CGSize(width: h * aspect, height: h)
+            if width / height > aspect {
+                return CGSize(width: height * aspect, height: height)
             } else {
-                return CGSize(width: w, height: w / aspect)
+                return CGSize(width: width, height: width / aspect)
             }
-        case let (w?, nil):
-            return CGSize(width: w, height: w / aspect)
-        case let (nil, h?):
-            return CGSize(width: h * aspect, height: h)
+        case let (width?, nil):
+            return CGSize(width: width, height: width / aspect)
+        case let (nil, height?):
+            return CGSize(width: height * aspect, height: height)
         case (nil, nil):
             return CGSize(width: imgW, height: imgH)
         }
