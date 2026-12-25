@@ -73,3 +73,6 @@ build/*
 
 # Unused root-level entitlements (build uses Config/ImageMate.entitlements)
 /ImageMate.entitlements
+
+# Local agent skills and screenshot editor
+/.agents/
