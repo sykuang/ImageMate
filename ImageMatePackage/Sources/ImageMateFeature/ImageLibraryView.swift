@@ -54,9 +54,16 @@ public struct ImageLibraryView: View {
         .frame(minWidth: 800, minHeight: 600)
         .task(id: imageUrls) {
             let urls = imageUrls
-            mapLocations = await Task.detached(priority: .utility) {
+            let scan = Task.detached(priority: .utility) {
                 ImageGPSMetadata.locations(in: urls)
-            }.value
+            }
+            let locations = await withTaskCancellationHandler {
+                await scan.value
+            } onCancel: {
+                scan.cancel()
+            }
+            guard !Task.isCancelled else { return }
+            mapLocations = locations
         }
     }
 
@@ -175,9 +182,14 @@ struct ImageMapLocation: Identifiable, Hashable, Sendable {
 
 enum ImageGPSMetadata {
     static func locations(in urls: [URL]) -> [ImageMapLocation] {
-        locations(from: urls.compactMap { url in
-            coordinate(for: url).map { (coordinate: $0, url: url) }
-        })
+        var images: [(coordinate: ImageGPSCoordinate, url: URL)] = []
+        for url in urls {
+            if Task.isCancelled { return [] }
+            if let coordinate = coordinate(for: url) {
+                images.append((coordinate, url))
+            }
+        }
+        return locations(from: images)
     }
 
     static func locations(from images: [(coordinate: ImageGPSCoordinate, url: URL)]) -> [ImageMapLocation] {
@@ -259,7 +271,7 @@ private struct ImageMapView: View {
             .overlay(alignment: .bottom) {
                 if let selectedLocation {
                     ScrollView(.horizontal) {
-                        HStack {
+                        LazyHStack {
                             ForEach(selectedLocation.imageUrls, id: \.self) { url in
                                 MapPhotoCard(url: url) {
                                     onSelect(url)
@@ -268,6 +280,7 @@ private struct ImageMapView: View {
                         }
                         .padding()
                     }
+                    .fixedSize(horizontal: false, vertical: true)
                     .background(.ultraThinMaterial)
                 }
             }
