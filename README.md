@@ -8,6 +8,7 @@ A lightweight, native macOS image viewer built with SwiftUI. Fast browsing, keyb
 ## Features
 
 - **Browse images** — Open files or entire folders; drag & drop supported
+- **Photo map** — Plot GPS-tagged folder images on a map
 - **Thumbnail strip** — Always-visible or auto-hide mode (configurable)
 - **Zoom & pan** — Pinch-to-zoom on trackpad, drag to pan, +/- controls
 - **Auto-resize window** — Window adapts to image size (like macOS Preview)
