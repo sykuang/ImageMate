@@ -215,12 +215,17 @@ private struct ImageMapView: View {
     @State private var position: MapCameraPosition = .automatic
     @State private var selectedLocation: ImageMapLocation?
 
+    private var geotaggedCountText: String {
+        let count = locations.reduce(0) { $0 + $1.imageUrls.count }
+        return count == 1 ? "1 geotagged image" : "\(count) geotagged images"
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             HStack {
                 Button("Back", systemImage: "chevron.left", action: onBack)
                 Spacer()
-                Text("\(locations.reduce(0) { $0 + $1.imageUrls.count }) geotagged images")
+                Text(geotaggedCountText)
                     .font(.caption)
                     .foregroundColor(.secondary)
             }
@@ -246,7 +251,7 @@ private struct ImageMapView: View {
                                 .shadow(radius: 3)
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("\(location.imageUrls.count) photos at this location")
+                        .accessibilityLabel(location.imageUrls.count == 1 ? "1 photo at this location" : "\(location.imageUrls.count) photos at this location")
                     }
                 }
             }
