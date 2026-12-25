@@ -20,8 +20,7 @@ public struct ContentView: View {
     @State private var eventMonitor: Any?
     @State private var showThumbnails = true
     @State private var thumbnailHideTask: Task<Void, Never>?
-    @State private var showingLibrary = false
-    @State private var libraryImageUrls: [URL] = []
+    @State private var library: LibraryContents?
     @State private var mouseMonitor: Any?
     @State private var scrollMonitor: Any?
     @State private var showExportError = false
@@ -355,8 +354,8 @@ public struct ContentView: View {
                 }
             }
         }
-        .sheet(isPresented: $showingLibrary) {
-            libraryView
+        .sheet(item: $library) { contents in
+            libraryView(contents.imageUrls)
         }
         .alert("Export Failed", isPresented: $showExportError) {
             Button("OK", role: .cancel) {}
@@ -367,17 +366,16 @@ public struct ContentView: View {
     
     // MARK: - Computed Properties
     
-    private var libraryView: some View {
+    private func libraryView(_ imageUrls: [URL]) -> some View {
         ImageLibraryView(
-            imageUrls: libraryImageUrls,
+            imageUrls: imageUrls,
             onSelect: { selectedIndex in
-                showingLibrary = false
-                imageViewModel.loadImages(from: libraryImageUrls, startingAt: selectedIndex)
+                library = nil
+                imageViewModel.loadImages(from: imageUrls, startingAt: selectedIndex)
                 resetZoom()
             },
             onCancel: {
-                showingLibrary = false
-                libraryImageUrls = []
+                library = nil
             }
         )
         .frame(minWidth: 800, minHeight: 600)
@@ -531,8 +529,7 @@ public struct ContentView: View {
             if !imageUrls.isEmpty {
                 if isFolderSelection {
                     // Show library view for folder selection
-                    libraryImageUrls = ImageFileScanner.sortedByName(imageUrls)
-                    showingLibrary = true
+                    library = LibraryContents(imageUrls: ImageFileScanner.sortedByName(imageUrls))
                 } else {
                     // Load images directly for individual file selection
                     let grantedDir = directoriesToAccess.first
@@ -613,8 +610,7 @@ public struct ContentView: View {
                 
                 Logger.imageOperations.info("🖼️ Found \(imageUrls.count) images in folder")
                 if !imageUrls.isEmpty {
-                    libraryImageUrls = ImageFileScanner.sortedByName(imageUrls)
-                    showingLibrary = true
+                    library = LibraryContents(imageUrls: ImageFileScanner.sortedByName(imageUrls))
                     Logger.imageOperations.info("✅ Showing library view")
                 } else {
                     Logger.imageOperations.warning("⚠️ No images found in folder")

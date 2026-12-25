@@ -42,6 +42,12 @@ enum ImageFileScanner {
     }
 }
 
+struct LibraryContents: Identifiable {
+    let imageUrls: [URL]
+
+    var id: [URL] { imageUrls }
+}
+
 enum ZoomGeometry {
     static func fitScale(imageSize: CGSize, viewportSize: CGSize) -> CGFloat? {
         guard imageSize.width > 0, imageSize.height > 0,
